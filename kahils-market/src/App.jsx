@@ -36,18 +36,51 @@ export default function App() {
   // ── Auth ──
   const [session, setSession] = useState(null)
   const [authLoading, setAuthLoading] = useState(true)
+  const [recoveringPassword, setRecoveringPassword] = useState(false)
+  const [newPin, setNewPin] = useState('')
+  const [newPinError, setNewPinError] = useState('')
+  const [newPinLoading, setNewPinLoading] = useState(false)
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       setSession(session)
       setAuthLoading(false)
     })
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_, session) => {
-      setSession(session)
-      setAuthLoading(false)
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setSession(session)
+        setRecoveringPassword(true)
+        setAuthLoading(false)
+      } else {
+        setSession(session)
+        setAuthLoading(false)
+      }
     })
     return () => subscription.unsubscribe()
   }, [])
+
+  async function submitNewPin(pin) {
+    setNewPinLoading(true)
+    setNewPinError('')
+    const { error } = await supabase.auth.updateUser({ password: pin + '!K' })
+    if (error) {
+      setNewPinError(error.message)
+      setNewPin('')
+    } else {
+      setRecoveringPassword(false)
+      setNewPin('')
+    }
+    setNewPinLoading(false)
+  }
+
+  function pressNewPin(d) {
+    if (newPinLoading) return
+    const next = newPin + d
+    if (next.length > 4) return
+    setNewPin(next)
+    setNewPinError('')
+    if (next.length === 4) submitNewPin(next)
+  }
 
   // ── POS state ──
   const [storeName, setStoreName] = useState("Kahil's Market")
@@ -75,6 +108,9 @@ export default function App() {
   const menuRef = useRef(null)
   const scanRef = useRef(null)
   const importRef = useRef(null)
+  const formRef = useRef(null)
+  const [showAllLow, setShowAllLow] = useState(false)
+  const [showAllOut, setShowAllOut] = useState(false)
 
   // ── Load data from Supabase on login ──
   useEffect(() => {
@@ -307,6 +343,7 @@ export default function App() {
     setForm({ name: p.name, barcode: p.barcode, price: String(p.priceUsd ?? ''), stock: p.stock != null ? String(p.stock) : '' })
     setRestock({ qty: '', perBox: '', loose: '' })
     setActiveTab('products')
+    setTimeout(() => formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
   }
 
   function deleteProduct(id) {
@@ -363,6 +400,45 @@ export default function App() {
     setShowMenu(false)
   }
 
+  function printReceipt() {
+    const now = new Date()
+    const dateStr = now.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
+    const timeStr = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+    const itemsHtml = cart.map(item => {
+      const lbpVal = usdRate > 0 ? Math.round((item.priceUsd ?? 0) * usdRate) : null
+      return `<tr>
+        <td style="padding:3px 4px">${item.name}</td>
+        <td style="padding:3px 4px;text-align:center">×${item.qty}</td>
+        <td style="padding:3px 4px;text-align:right">$${fmtUsd((item.priceUsd ?? 0) * item.qty)}</td>
+        ${lbpVal != null ? `<td style="padding:3px 4px;text-align:right">${fmt(lbpVal * item.qty)} L</td>` : ''}
+      </tr>`
+    }).join('')
+    const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Receipt</title>
+    <style>body{font-family:monospace;max-width:300px;margin:0 auto;padding:20px}
+    h1{text-align:center;font-size:18px;margin:0}
+    .sub{text-align:center;font-size:11px;color:#666;margin-bottom:12px}
+    table{width:100%;border-collapse:collapse;font-size:13px}
+    .line{border-top:1px dashed #000;margin:8px 0}
+    .total td{font-weight:bold;font-size:15px;padding:4px}
+    .foot{text-align:center;font-size:11px;color:#666;margin-top:12px}
+    </style></head><body>
+    <h1>${storeName}</h1>
+    <div class="sub">${dateStr} &nbsp; ${timeStr}</div>
+    <div class="line"></div>
+    <table>${itemsHtml}</table>
+    <div class="line"></div>
+    <table>
+      <tr class="total"><td>TOTAL USD</td><td colspan="3" style="text-align:right">$${fmtUsd(totalUsd)}</td></tr>
+      ${usdRate > 0 ? `<tr class="total"><td>TOTAL LBP</td><td colspan="3" style="text-align:right">${fmt(total)}</td></tr>` : ''}
+    </table>
+    <div class="foot">Thank you!</div>
+    </body></html>`
+    const win = window.open('', '_blank', 'width=400,height=600')
+    win.document.write(html)
+    win.document.close()
+    setTimeout(() => { win.print(); win.close() }, 400)
+  }
+
   const filtered = products.filter(p =>
     p.name.toLowerCase().includes(searchTerm.toLowerCase()) || p.barcode.includes(searchTerm)
   )
@@ -375,6 +451,42 @@ export default function App() {
   if (authLoading) return (
     <div className="h-screen bg-[#d0e8da] flex items-center justify-center">
       <p className="font-mono text-[#3a8c6e] tracking-widest text-sm animate-pulse">···</p>
+    </div>
+  )
+
+  if (recoveringPassword) return (
+    <div className="min-h-screen bg-[#d0e8da] flex flex-col items-center justify-center p-6">
+      <div className="mb-8 text-center">
+        <h1 className="text-4xl text-[#1a3d2b]">
+          <span style={{ fontFamily: "'Playfair Display', serif", fontStyle: 'italic' }}>Kahil's</span>
+          <span className="font-light tracking-wide"> Market</span>
+        </h1>
+        <p className="text-[0.6rem] tracking-[0.38em] font-mono text-[#3a8c6e] mt-1">POINT OF SALE</p>
+      </div>
+      <div className="bg-white rounded-3xl p-8 w-full max-w-sm shadow-sm">
+        <p className="font-mono text-[0.6rem] tracking-[0.28em] text-gray-400 text-center mb-2">SET NEW PIN</p>
+        <p className="text-center text-sm text-gray-500 mb-5">Choose a new 4-digit PIN</p>
+        <div className="flex justify-center gap-4 mb-5">
+          {[0, 1, 2, 3].map(i => (
+            <div key={i} className={`w-4 h-4 rounded-full border-2 transition-all duration-150 ${newPin.length > i ? 'bg-[#1a3d2b] border-[#1a3d2b]' : 'border-gray-300'}`} />
+          ))}
+        </div>
+        {newPinError && <p className="text-center text-red-500 text-sm font-mono mb-4">{newPinError}</p>}
+        <div className="grid grid-cols-3 gap-3">
+          {[1, 2, 3, 4, 5, 6, 7, 8, 9, null, 0, '⌫'].map((key, i) =>
+            key === null ? <div key={i} /> : (
+              <button key={i}
+                onClick={() => key === '⌫' ? setNewPin(p => p.slice(0, -1)) : pressNewPin(String(key))}
+                disabled={newPinLoading}
+                className={`h-16 rounded-2xl font-mono text-2xl font-medium transition-all active:scale-95 disabled:opacity-50
+                  ${key === '⌫' ? 'bg-gray-100 text-gray-500 hover:bg-gray-200' : 'bg-[#eaf6f0] text-[#1a3d2b] hover:bg-[#d4ede0]'}`}
+              >
+                {newPinLoading && newPin.length === 4 && key === '⌫' ? '···' : key}
+              </button>
+            )
+          )}
+        </div>
+      </div>
     </div>
   )
 
@@ -610,7 +722,7 @@ export default function App() {
         ) : (
           <>
             {/* Add / Edit form */}
-            <div className="bg-white rounded-2xl p-6">
+            <div ref={formRef} className="bg-white rounded-2xl p-6">
               <p className="font-mono text-xs tracking-[0.28em] text-[#3a8c6e] mb-4">
                 {editingId ? 'EDIT PRODUCT' : 'ADD PRODUCT'}
               </p>
@@ -803,33 +915,48 @@ export default function App() {
             {/* Stock alert banner */}
             {(() => {
               const outOf = products.filter(p => p.stock === 0)
-              const low = products.filter(p => p.stock != null && p.stock > 0 && p.stock <= 5)
+              const low = products.filter(p => p.stock != null && p.stock > 0 && p.stock < 3)
               if (!outOf.length && !low.length) return null
+              const LIMIT = 5
+              const shownOut = showAllOut ? outOf : outOf.slice(0, LIMIT)
+              const shownLow = showAllLow ? low : low.slice(0, LIMIT)
               return (
                 <div className="rounded-2xl overflow-hidden border border-red-200 bg-red-50">
                   {outOf.length > 0 && (
                     <div className="px-5 py-3 border-b border-red-200 last:border-0">
                       <p className="font-mono text-[0.6rem] tracking-widest text-red-500 mb-1.5">OUT OF STOCK ({outOf.length})</p>
                       <div className="flex flex-wrap gap-2">
-                        {outOf.map(p => (
+                        {shownOut.map(p => (
                           <button key={p.id} onClick={() => startEdit(p)}
                             className="text-sm font-semibold text-red-600 bg-white border border-red-200 px-3 py-1 rounded-lg hover:bg-red-100 transition-colors">
                             {p.name}
                           </button>
                         ))}
+                        {outOf.length > LIMIT && (
+                          <button onClick={() => setShowAllOut(v => !v)}
+                            className="text-sm font-mono text-red-400 border border-red-200 bg-white px-3 py-1 rounded-lg hover:bg-red-50 transition-colors">
+                            {showAllOut ? 'Show less' : `+${outOf.length - LIMIT} more`}
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}
                   {low.length > 0 && (
-                    <div className="px-5 py-3 bg-amber-50 border-t border-amber-200">
-                      <p className="font-mono text-[0.6rem] tracking-widest text-amber-600 mb-1.5">LOW STOCK ({low.length})</p>
+                    <div className="px-5 py-3 bg-red-100 border-t border-red-200">
+                      <p className="font-mono text-[0.6rem] tracking-widest text-red-500 mb-1.5">LOW STOCK ({low.length})</p>
                       <div className="flex flex-wrap gap-2">
-                        {low.map(p => (
+                        {shownLow.map(p => (
                           <button key={p.id} onClick={() => startEdit(p)}
-                            className="text-sm font-semibold text-amber-700 bg-white border border-amber-200 px-3 py-1 rounded-lg hover:bg-amber-100 transition-colors">
-                            {p.name} <span className="font-mono text-amber-500">×{p.stock}</span>
+                            className="text-sm font-semibold text-red-600 bg-white border border-red-200 px-3 py-1 rounded-lg hover:bg-red-100 transition-colors">
+                            {p.name} <span className="font-mono text-red-400">×{p.stock}</span>
                           </button>
                         ))}
+                        {low.length > LIMIT && (
+                          <button onClick={() => setShowAllLow(v => !v)}
+                            className="text-sm font-mono text-red-400 border border-red-200 bg-white px-3 py-1 rounded-lg hover:bg-red-50 transition-colors">
+                            {showAllLow ? 'Show less' : `+${low.length - LIMIT} more`}
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}
@@ -848,34 +975,34 @@ export default function App() {
                 const priceUsd = p.priceUsd ?? 0
                 const lbpVal = lbp(priceUsd)
                 const isOut = p.stock === 0
-                const isLow = p.stock != null && p.stock > 0 && p.stock <= 5
+                const isLow = p.stock != null && p.stock > 0 && p.stock < 3
                 return (
                   <div key={p.id} className={`rounded-2xl px-5 py-4 flex items-center gap-4 border ${
-                    isOut ? 'bg-red-50 border-red-200' :
-                    isLow ? 'bg-amber-50 border-amber-200' :
+                    isOut ? 'bg-red-100 border-red-300' :
+                    isLow ? 'bg-red-50 border-red-200' :
                     'bg-white border-transparent'
                   }`}>
                     <div className="flex-1 min-w-0">
-                      <p className={`font-semibold text-lg ${isOut ? 'text-red-700' : isLow ? 'text-amber-800' : 'text-gray-800'}`}>{p.name}</p>
+                      <p className={`font-semibold text-lg ${isOut ? 'text-red-700' : isLow ? 'text-red-600' : 'text-gray-800'}`}>{p.name}</p>
                       <div className="flex items-center gap-2 mt-0.5">
-                        <p className={`text-xs font-mono ${isOut ? 'text-red-400' : isLow ? 'text-amber-500' : 'text-[#3a8c6e]'}`}>{p.barcode}</p>
+                        <p className={`text-xs font-mono ${isOut ? 'text-red-400' : isLow ? 'text-red-400' : 'text-[#3a8c6e]'}`}>{p.barcode}</p>
                         {p.stock == null ? null : isOut ? (
                           <span className="text-[0.6rem] font-mono bg-red-100 text-red-600 border border-red-300 px-2 py-0.5 rounded-full font-semibold">OUT OF STOCK</span>
                         ) : isLow ? (
-                          <span className="text-[0.6rem] font-mono bg-amber-100 text-amber-700 border border-amber-300 px-2 py-0.5 rounded-full font-semibold">LOW: {p.stock} left</span>
+                          <span className="text-[0.6rem] font-mono bg-red-100 text-red-600 border border-red-200 px-2 py-0.5 rounded-full font-semibold">LOW: {p.stock} left</span>
                         ) : (
                           <span className="text-[0.6rem] font-mono bg-[#eaf6f0] text-[#3a8c6e] border border-[#afd9c4] px-2 py-0.5 rounded-full">{p.stock} in stock</span>
                         )}
                       </div>
                     </div>
                     <div className="text-right">
-                      <p className={`font-mono text-base font-semibold tabular-nums ${isOut ? 'text-red-600' : isLow ? 'text-amber-700' : 'text-gray-700'}`}>${fmtUsd(priceUsd)}</p>
+                      <p className={`font-mono text-base font-semibold tabular-nums ${isOut ? 'text-red-600' : isLow ? 'text-red-600' : 'text-gray-700'}`}>${fmtUsd(priceUsd)}</p>
                       {lbpVal != null && (
-                        <p className={`font-mono text-sm tabular-nums ${isOut ? 'text-red-400' : isLow ? 'text-amber-500' : 'text-gray-500'}`}>{fmt(lbpVal)} <span className="text-xs opacity-60">LBP</span></p>
+                        <p className={`font-mono text-sm tabular-nums ${isOut ? 'text-red-400' : isLow ? 'text-red-400' : 'text-gray-500'}`}>{fmt(lbpVal)} <span className="text-xs opacity-60">LBP</span></p>
                       )}
                     </div>
                     <button onClick={() => startEdit(p)}
-                      className={`px-5 py-2.5 rounded-xl border text-sm font-mono tracking-wide transition-colors ${isOut ? 'border-red-200 text-red-500 hover:bg-red-100' : isLow ? 'border-amber-200 text-amber-600 hover:bg-amber-100' : 'border-gray-200 text-gray-600 hover:bg-gray-50'}`}>
+                      className={`px-5 py-2.5 rounded-xl border text-sm font-mono tracking-wide transition-colors ${isOut ? 'border-red-200 text-red-500 hover:bg-red-100' : isLow ? 'border-red-200 text-red-500 hover:bg-red-100' : 'border-gray-200 text-gray-600 hover:bg-gray-50'}`}>
                       Edit
                     </button>
                     <button onClick={() => deleteProduct(p.id)}
@@ -1119,10 +1246,16 @@ export default function App() {
                 </>
               )}
             </div>
-            <button onClick={completeSale}
-              className="w-full bg-[#1a3d2b] text-white py-4 rounded-2xl font-mono tracking-widest text-base hover:bg-[#265c40] active:scale-[0.98] transition-all">
-              COMPLETE SALE
-            </button>
+            <div className="flex gap-3">
+              <button onClick={printReceipt}
+                className="flex-1 py-4 rounded-2xl border border-[#1a3d2b] text-[#1a3d2b] font-mono tracking-widest text-base hover:bg-[#eaf6f0] active:scale-[0.98] transition-all">
+                🖨 PRINT
+              </button>
+              <button onClick={completeSale}
+                className="flex-1 bg-[#1a3d2b] text-white py-4 rounded-2xl font-mono tracking-widest text-base hover:bg-[#265c40] active:scale-[0.98] transition-all">
+                COMPLETE SALE
+              </button>
+            </div>
           </div>
         </div>
       )}
