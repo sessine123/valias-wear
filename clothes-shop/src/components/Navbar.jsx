@@ -30,10 +30,10 @@ export default function Navbar() {
 
   return (
     <nav className="sticky top-0 z-50 border-b border-pink-200" style={{ backgroundColor: '#fdf2f8' }}>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center">
 
         {/* Left */}
-        <div className="flex items-center gap-6">
+        <div className="flex-1 flex items-center gap-6 min-w-0">
           <button
             onClick={() => setMenuOpen(!menuOpen)}
             className="flex flex-col gap-1.5 w-6 shrink-0"
@@ -43,25 +43,27 @@ export default function Navbar() {
             <span className={`block h-0.5 bg-gray-900 transition-all ${menuOpen ? 'opacity-0 w-0' : 'w-4'}`} />
             <span className={`block h-0.5 bg-gray-900 transition-all ${menuOpen ? 'w-6 -rotate-45 -translate-y-2' : 'w-6'}`} />
           </button>
-          <div className="hidden md:flex items-center gap-7">
-            <Link to="/" className="text-sm font-medium text-gray-700 hover:text-black transition-colors">Home</Link>
+          <div className="hidden md:flex items-center gap-7 overflow-hidden">
+            <Link to="/" className="text-sm font-medium text-gray-700 hover:text-black transition-colors shrink-0">Home</Link>
             {categories.map((cat) => (
-              <Link key={cat.id} to={`/shop?category=${cat.name}`} className="text-sm font-medium text-gray-700 hover:text-black transition-colors">
+              <Link key={cat.id} to={`/shop?category=${cat.name}`} className="text-sm font-medium text-gray-700 hover:text-black transition-colors shrink-0">
                 {cat.label}
               </Link>
             ))}
-            <Link to="/shop" className="text-sm font-medium text-gray-700 hover:text-black transition-colors">All</Link>
+            <Link to="/shop" className="text-sm font-medium text-gray-700 hover:text-black transition-colors shrink-0">All</Link>
           </div>
         </div>
 
         {/* Center logo */}
-        <Link to="/" className="font-display text-xl tracking-[0.2em] text-gray-900 absolute left-1/2 -translate-x-1/2 hidden md:block">
-          VALIA'S WEAR
-        </Link>
-        <Link to="/" className="font-display text-xl tracking-[0.2em] text-gray-900 md:hidden">VALIA'S WEAR</Link>
+        <div className="flex-shrink-0 px-4">
+          <Link to="/" className="font-display text-xl tracking-[0.2em] text-gray-900 hidden md:block whitespace-nowrap">
+            VALIA'S WEAR
+          </Link>
+          <Link to="/" className="font-display text-xl tracking-[0.2em] text-gray-900 md:hidden">VALIA'S WEAR</Link>
+        </div>
 
         {/* Right */}
-        <div className="flex items-center gap-2">
+        <div className="flex-1 flex items-center justify-end gap-2">
           {/* Wishlist */}
           {currentUser && (
             <Link to="/cart?tab=favourites" aria-label="Favourites">

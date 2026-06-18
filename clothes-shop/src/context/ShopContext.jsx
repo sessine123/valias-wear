@@ -130,7 +130,12 @@ export function ShopProvider({ children }) {
   // ─── Auth ────────────────────────────────────────────────────────────────────
   const signUp = async (name, email, password) => {
     const { error } = await supabase.auth.signUp({ email, password, options: { data: { name } } });
-    if (error) return { error: error.message };
+    if (error) {
+      if (error.message?.toLowerCase().includes('rate limit')) {
+        return { error: 'Too many sign-ups right now. Please try again in a few minutes.' };
+      }
+      return { error: error.message };
+    }
     return { success: true };
   };
 
